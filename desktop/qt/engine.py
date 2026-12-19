@@ -28,7 +28,7 @@ def arguments(key, mode, windows=WINDOWS):
         raise ValueError('IPSet')
     args = ([f'--wf-tcp-out={tcp}',f'--wf-udp-out={udp}'] if windows else
             [f'--qnum={QUEUE}','--fwmark=0x40000000'])
-    # Keep paths relative to bin, including under Windows with spaces in the folder name.
+    # Resolve each filename after parsing quotes. WinDivert builds need native Windows paths.
     for line in (ROOT / 'strategies' / (key+'.conf')).read_text(encoding='utf-8').splitlines():
         if line == '--ipset=@LISTS@/ipset-all.txt':
             if mode == 'any':
@@ -37,8 +37,12 @@ def arguments(key, mode, windows=WINDOWS):
                 line = '--ipset=../ipset-none.txt'
         line, = shlex.split(line)
         line = line.replace('@BASE@','..').replace('@LISTS@','../default-lists')
-        args.append(line.replace('../default-lists/', '../user-lists/')
-                    if '-user.txt' in line else line)
+        if '-user.txt' in line:
+            line = line.replace('../default-lists/', '../user-lists/')
+        if '../' in line:
+            prefix, relative = line.split('../', 1)
+            line = prefix + str(ROOT / relative)
+        args.append(line)
     return args
 
 
