@@ -123,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var checkingForUpdate = false
     private var lastUpdateCheck = Date.distantPast
     private var updating = false
+    private var autoInstallTried = false
     private var availableRelease: GitHubRelease?
     private var authorization: AuthorizationRef?
 
@@ -154,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         buildMenu()
-        showPanel()
+        if !(UserDefaults.standard.bool(forKey:"startHidden") && launchedAtLogin()) { showPanel() }
         refreshMenu()
         showPendingUpdateError()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
@@ -167,6 +168,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private let dashboard = DashboardState()
+    private func launchedAtLogin() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent else { return false }
+        return event.eventID == AEEventID(kAEOpenApplication) &&
+            event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+    }
     private var panel: NSWindow?
     @objc private func showPanel() {
         if panel == nil {
@@ -177,7 +183,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                ipChange:{ [weak self] index in
                    guard let self, !self.busy else {return}
                    self.selectIPSet(self.ipsetItems[index])
-               }, test:{ [weak self] in self?.testStrategies() }, auto:{ [weak self] in self?.selectAuto() })
+               }, test:{ [weak self] in self?.testStrategies() }, auto:{ [weak self] in self?.selectAuto() },
+               checkUpdate:{ [weak self] in self?.checkForUpdate() }, installUpdate:{ [weak self] in self?.installUpdate() },
+               openLog:{ [weak self] in self?.openLog() })
             let w = NSWindow(contentViewController:NSHostingController(rootView:view))
             w.title = "Zapret2Universal"
             w.styleMask = [.titled,.closable,.miniaturizable,.resizable]
@@ -361,6 +369,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             versionItem.title = versionTitle
         }
         versionItem.isEnabled = availableRelease != nil && !busy && !updating
+        dashboard.version = currentVersion
+        dashboard.engine = engineTitle
+        dashboard.updating = updating
+        dashboard.updateTitle = availableRelease.map { L("Обновить до \(displayVersion($0.tagName))", "Update to \(displayVersion($0.tagName))") } ?? ""
+        if availableRelease != nil && UserDefaults.standard.bool(forKey:"autoInstallUpdates") && !autoInstallTried && !busy && !testing && !updating && !pendingScan && !finishing {
+            autoInstallTried = true   // one attempt per launch: a failed install must not loop
+            installUpdate()
+        }
         continueScan(running:running,paused:paused)
     }
 
@@ -1010,6 +1026,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 }
 
 import SwiftUI
+import ServiceManagement
 final class DashboardState: ObservableObject {
     @Published var automatic = false
     @Published var legacy = false
@@ -1022,6 +1039,11 @@ final class DashboardState: ObservableObject {
     @Published var ipset = ""
     @Published var testTitle = ""
     @Published var testEnabled = false
+    @Published var tab = 0
+    @Published var version = ""
+    @Published var engine = ""
+    @Published var updateTitle = ""
+    @Published var updating = false
 }
 struct Dashboard: View {
     @ObservedObject var status: DashboardState
@@ -1032,9 +1054,16 @@ struct Dashboard: View {
     let ipChange: (Int) -> Void
     let test: () -> Void
     let auto: () -> Void
+    let checkUpdate: () -> Void
+    let installUpdate: () -> Void
+    let openLog: () -> Void
     @State private var search = ""
     @State private var onlyStars = false
     @AppStorage("dashboardStars") private var saved = ""
+    @AppStorage("startHidden") private var startHidden = false
+    @AppStorage("autoInstallUpdates") private var autoInstall = false
+    @State private var loginItem = SMAppService.mainApp.status == .enabled
+    @State private var loginError = ""
     @FocusState private var searching: Bool
     @State private var hover = ""
     @State private var reveal = 0
@@ -1206,6 +1235,91 @@ struct Dashboard: View {
             Text(status.ipset == "any" ? "Все IPv4-адреса, кроме исключений." : status.ipset == "loaded" ? "Адреса из файла ipset-all.txt." : "Дополнительные правила по IP выключены.").foregroundStyle(muted).font(.callout)
         }.padding(16).background(.white.opacity(0.045),in:RoundedRectangle(cornerRadius:14))
     }
+    private func section(_ title:String,_ icon:String,@ViewBuilder _ content:() -> some View) -> some View {
+        VStack(alignment:.leading,spacing:12) {
+            Label(title,systemImage:icon).font(.headline)
+            content()
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(16).background(.white.opacity(0.045),in:RoundedRectangle(cornerRadius:14))
+    }
+    private func option(_ title:String,_ detail:String,_ value:Binding<Bool>) -> some View {
+        Toggle(isOn:value) {
+            VStack(alignment:.leading,spacing:2) {
+                Text(title).fontWeight(.medium)
+                Text(detail).font(.caption).foregroundStyle(muted)
+            }
+        }.toggleStyle(.switch).tint(accent)
+    }
+    private var loginBinding: Binding<Bool> {
+        Binding(get:{loginItem},set:{ on in
+            do {
+                if on {try SMAppService.mainApp.register()} else {try SMAppService.mainApp.unregister()}
+                loginError = SMAppService.mainApp.status == .requiresApproval ? "Разрешите приложение в «Системные настройки → Основные → Объекты входа»." : ""
+            } catch {
+                loginError = error.localizedDescription
+            }
+            loginItem = SMAppService.mainApp.status == .enabled || SMAppService.mainApp.status == .requiresApproval
+        })
+    }
+    private var settingsTab: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:14) {
+                section("Система","gearshape") {
+                    option("Автозапуск","Открывать Zapret 2 Universal при входе в macOS",loginBinding)
+                    if !loginError.isEmpty {Text(loginError).font(.caption).foregroundStyle(.orange)}
+                    option("Запускать скрытым","При автозапуске оставаться в меню, не открывая окно",$startHidden)
+                    Text("Служба защиты запускается вместе с Mac и без панели, пока вы не нажали «Остановить».").font(.caption).foregroundStyle(muted)
+                }
+                section("Сеть","network") {
+                    HStack(spacing:4) {
+                        ForEach(modes.indices,id:\.self) { i in
+                            let current = modes[i] == status.ipset
+                            Button {if !current {ipChange(i)}} label:{
+                                Text("IPSet · "+labels[i]).fontWeight(.medium).frame(maxWidth:.infinity).padding(.vertical,7)
+                                    .foregroundStyle(current ? accent : muted)
+                                    .background(current ? accent.opacity(0.15) : Color.clear,in:RoundedRectangle(cornerRadius:7)).contentShape(Rectangle())
+                            }.buttonStyle(.plain).disabled(status.busy)
+                        }
+                    }.padding(3).background(.black.opacity(0.2),in:RoundedRectangle(cornerRadius:9))
+                    Text(status.ipset == "any" ? "Все IPv4-адреса, кроме исключений." : status.ipset == "loaded" ? "Адреса из файла ipset-all.txt." : "Дополнительные правила по IP выключены.").foregroundStyle(muted).font(.callout)
+                    HStack(spacing:18) {
+                        Button(action:lists) {Label("Редактор списков",systemImage:"folder")}
+                        Button(action:openLog) {Label("Журнал службы",systemImage:"doc.text")}
+                    }.buttonStyle(.plain).foregroundStyle(accent)
+                }
+                section("Обновления","arrow.triangle.2.circlepath") {
+                    HStack {
+                        VStack(alignment:.leading,spacing:2) {
+                            Text("Версия \(status.version)").fontWeight(.medium)
+                            Text(status.engine).font(.caption).foregroundStyle(muted)
+                        }
+                        Spacer()
+                        if !status.updateTitle.isEmpty {
+                            Button(status.updating ? "Установка…" : status.updateTitle,action:installUpdate).disabled(status.updating || status.busy)
+                        } else {
+                            Button("Проверить",action:checkUpdate)
+                        }
+                    }
+                    option("Устанавливать автоматически","Скачать, проверить и установить новую версию, когда служба не занята",$autoInstall)
+                }
+            }.padding(.trailing,6)
+        }
+    }
+    private var homeTab: some View {
+        VStack(alignment:.leading,spacing:15) {
+            serviceCard
+            Button(action:test) {
+                HStack {
+                    Image(systemName:"speedometer").foregroundStyle(accent)
+                    Text(status.testTitle.isEmpty ? (status.automatic && status.running ? "Повторить подбор" : "Тест стратегий") : status.testTitle).fontWeight(.medium)
+                    Spacer()
+                    Image(systemName:status.testTitle.isEmpty ? "chevron.right" : "stop.circle")
+                }.padding(13).background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:11)).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(!status.testEnabled)
+            Text(hint)
+                .font(.callout).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+            Spacer(minLength:0)
+        }
+    }
     var body: some View {
         HStack(spacing:0) {
             sidebar
@@ -1217,19 +1331,11 @@ struct Dashboard: View {
                     Spacer()
                     Button { NSApp.keyWindow?.orderOut(nil) } label: { Label("Скрыть в меню",systemImage:"menubar.rectangle") }.buttonStyle(.plain).foregroundStyle(muted)
                 }
-                serviceCard
-                ipCard
-                Button(action:test) {
-                    HStack {
-                        Image(systemName:"speedometer").foregroundStyle(accent)
-                        Text(status.testTitle.isEmpty ? (status.automatic && status.running ? "Повторить подбор" : "Тест стратегий") : status.testTitle).fontWeight(.medium)
-                        Spacer()
-                        Image(systemName:status.testTitle.isEmpty ? "chevron.right" : "stop.circle")
-                    }.padding(13).background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:11)).contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(!status.testEnabled)
-                Text(hint)
-                    .font(.callout).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
-                Spacer(minLength:0)
+                Picker("Раздел",selection:$status.tab) {
+                    Text("Главная").tag(0)
+                    Text(status.updateTitle.isEmpty ? "Настройки" : "Настройки ●").tag(1)
+                }.pickerStyle(.segmented).labelsHidden()
+                if status.tab == 0 {homeTab} else {settingsTab}
             }.padding(22).frame(minWidth:425,maxWidth:.infinity,maxHeight:.infinity)
         }.frame(minWidth:750,maxWidth:.infinity,minHeight:590,maxHeight:.infinity).background(Color(red:0.065,green:0.085,blue:0.12)).preferredColorScheme(.dark)
     }

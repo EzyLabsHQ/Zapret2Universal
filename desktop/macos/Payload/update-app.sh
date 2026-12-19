@@ -11,7 +11,7 @@ USER_UID=$7
 USER_GID=$8
 
 case "$NEW_APP:$TARGET_APP:$WORK_ROOT:$DATA_ROOT" in
-    "$WORK_ROOT"/extracted/Zapret2Mac.app:*.app:*/Zapret2Mac-Update-*:/Users/*/'Library/Application Support/Zapret2Mac') ;;
+    "$WORK_ROOT"/extracted/Zapret2Universal.app:*.app:*/Zapret2Mac-Update-*:/Users/*/'Library/Application Support/Zapret2Mac') ;;
     *) exit 1 ;;
 esac
 case "$APP_PID:$USER_UID:$USER_GID" in

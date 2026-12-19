@@ -79,7 +79,7 @@ ApplicationWindow {
             }
         }
 
-        // Right: details
+        // Right: tabs
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -91,80 +91,124 @@ ApplicationWindow {
                 font.pixelSize: 25
                 font.bold: true
             }
-            Item { Layout.fillHeight: true }
+            TabBar {
+                id: tabs
+                Layout.fillWidth: true
+                background: Rectangle { color: "transparent" }
+                TabButton { text: "Главная" }
+                TabButton { text: "Настройки" }
+            }
+            StackLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: tabs.currentIndex
 
-            Label {
-                id: state
-                text: backend.stateText
-                color: "#78ebcb"
-                font.pixelSize: 17
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-            }
-            Label {
-                text: backend.choiceText
-                color: "#eff5ff"
-                font.pixelSize: 16
-                Layout.fillWidth: true
-            }
-            Button {
-                text: backend.starText
-                enabled: !backend.running
-                onClicked: backend.favorite()
-            }
-            ComboBox {
-                id: ipCombo
-                Layout.fillWidth: true
-                model: ["IPSet · выключен", "IPSet · из списка", "IPSet · все IP"]
-                currentIndex: backend.ipIndex
-                onActivated: backend.ipIndex = currentIndex
-                enabled: !backend.running
-            }
-            Button {
-                id: action
-                Layout.fillWidth: true
-                text: backend.actionText
-                enabled: (backend.visibleKeys.length > 0) || backend.running
-                highlighted: true
-                onClicked: backend.toggle()
-                background: Rectangle {
-                    radius: 9
-                    color: action.enabled ? "#64e5bd" : "#304458"
+                // ---- Home ----
+                ColumnLayout {
+                    spacing: 10
+                    Item { Layout.fillHeight: true }
+                    Label {
+                        id: state
+                        text: backend.stateText
+                        color: "#78ebcb"
+                        font.pixelSize: 17
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                    Label {
+                        text: backend.choiceText
+                        color: "#eff5ff"
+                        font.pixelSize: 16
+                        Layout.fillWidth: true
+                    }
+                    Button {
+                        text: backend.starText
+                        enabled: !backend.running
+                        onClicked: backend.favorite()
+                    }
+                    Button {
+                        id: action
+                        Layout.fillWidth: true
+                        text: backend.actionText
+                        enabled: (backend.visibleKeys.length > 0) || backend.running
+                        highlighted: true
+                        onClicked: backend.toggle()
+                        background: Rectangle {
+                            radius: 9
+                            color: action.enabled ? "#64e5bd" : "#304458"
+                        }
+                        contentItem: Label {
+                            text: action.text
+                            color: "#102129"
+                            font.bold: true
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                    Button {
+                        id: updateBtn
+                        Layout.fillWidth: true
+                        text: backend.updateText
+                        visible: backend.updateVisible
+                        enabled: !backend.updating
+                        onClicked: backend.install_update()
+                    }
+                    Item { Layout.fillHeight: true }
+                    Label {
+                        text: "Авто проверит 24 стратегии. Сначала учитывается число успешных ответов, затем скорость. Для смены режима остановите движок."
+                        color: "#9aa7bd"
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
                 }
-                contentItem: Label {
-                    text: action.text
-                    color: "#102129"
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
+
+                // ---- Settings ----
+                ColumnLayout {
+                    spacing: 6
+                    Label { text: "Система"; color: "#78ebcb"; font.pixelSize: 16; font.bold: true }
+                    CheckBox {
+                        text: "Запускать при входе в систему"
+                        checked: backend.autorun
+                        onToggled: backend.autorun = checked
+                    }
+                    CheckBox {
+                        text: "При автозапуске скрывать окно в трей"
+                        checked: backend.hiddenStart
+                        onToggled: backend.hiddenStart = checked
+                    }
+                    Label {
+                        text: backend.note
+                        visible: backend.note !== ""
+                        color: "#ffb454"
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                    Label { text: "Сеть"; color: "#78ebcb"; font.pixelSize: 16; font.bold: true; topPadding: 10 }
+                    ComboBox {
+                        id: ipCombo
+                        Layout.fillWidth: true
+                        model: ["IPSet · выключен", "IPSet · из списка", "IPSet · все IP"]
+                        currentIndex: backend.ipIndex
+                        onActivated: backend.ipIndex = currentIndex
+                        enabled: !backend.running
+                    }
+                    Button {
+                        text: "Открыть списки (user-lists)"
+                        onClicked: backend.openLists()
+                    }
+                    Label { text: "Обновления"; color: "#78ebcb"; font.pixelSize: 16; font.bold: true; topPadding: 10 }
+                    Label {
+                        text: backend.versionText !== "" ? ("Версия " + backend.versionText) : "Запуск из исходников, обновления отключены"
+                        color: "#9aa7bd"
+                    }
+                    CheckBox {
+                        text: "Устанавливать обновления автоматически"
+                        enabled: backend.versionText !== ""
+                        checked: backend.autoUpdate
+                        onToggled: backend.autoUpdate = checked
+                    }
+                    Item { Layout.fillHeight: true }
                 }
-            }
-            Button {
-                id: updateBtn
-                Layout.fillWidth: true
-                text: backend.updateText
-                visible: backend.updateVisible
-                enabled: !backend.updating
-                onClicked: backend.install_update()
-            }
-            CheckBox {
-                id: autoUpdate
-                text: "Устанавливать обновления автоматически"
-                visible: backend.versionText !== ""
-                checked: backend.autoUpdate
-                onCheckedChanged: backend.autoUpdate = checked
-            }
-            Label {
-                text: backend.versionText !== "" ? ("Версия " + backend.versionText) : ""
-                color: "#9aa7bd"
-                visible: backend.versionText !== ""
-            }
-            Item { Layout.fillHeight: true }
-            Label {
-                text: "Авто проверит 24 стратегии. Сначала учитывается число успешных ответов, затем скорость. Для смены режима остановите движок."
-                color: "#9aa7bd"
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
             }
         }
     }

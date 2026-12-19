@@ -49,7 +49,8 @@ def main():
     cmd = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir', '--windowed',
            '--name', 'Zapret2Universal', '--icon', str(icon), '--paths', str(ROOT / 'qt'),
            '--distpath', str(work / 'dist'), '--workpath', str(work / 'tmp'), '--specpath', str(work),
-           '--exclude-module', 'tkinter']
+           '--exclude-module', 'tkinter', '--hidden-import', 'PySide6.QtQml',
+           '--hidden-import', 'PySide6.QtQuick', '--hidden-import', 'PySide6.QtQuickControls2']
     if windows:
         cmd.append('--uac-admin')   # WinDivert needs administrator rights
     subprocess.run(cmd + [str(ROOT / 'qt' / 'window.py')], check=True)
@@ -63,6 +64,7 @@ def main():
             shutil.copy2(s, app / name)
     (app / 'qt').mkdir()
     shutil.copy2(ROOT / 'qt' / 'engine.py', app / 'qt' / 'engine.py')   # Linux engine runs under system python3
+    shutil.copy2(ROOT / 'qt' / 'Main.qml', app / 'qt' / 'Main.qml')
     (app / 'VERSION').write_text(version + '\n')
 
     if windows:

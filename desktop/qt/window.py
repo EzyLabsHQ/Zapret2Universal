@@ -5,10 +5,11 @@ from time import monotonic
 
 from PySide6.QtCore import (QObject, Property, Signal, Slot, QProcess, QSettings,
                             QTimer, QUrl, Qt, QSize)
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon, QMenu
+import autostart
 import updater
 from engine import ROOT, WINDOWS, FROZEN, MODES, profiles
 
@@ -38,6 +39,9 @@ class Window(QObject):
     versionChanged = Signal()
     autoUpdateChanged = Signal()
     updatingChanged = Signal()
+    autorunChanged = Signal()
+    hiddenStartChanged = Signal()
+    noteChanged = Signal()
 
     def __init__(self, app=None):
         super().__init__()
@@ -76,6 +80,8 @@ class Window(QObject):
         self._updateText = ''
         self._updateVisible = False
         self._autoUpdate = bool(self.settings.value('autoupdate', False, type=bool))
+        self._hiddenStart = self.settings.value('hidden', True, type=bool)
+        self._note = ''
 
         self._rebuildVisible()
 
@@ -104,7 +110,7 @@ class Window(QObject):
         ctx = self.engine.rootContext()
         ctx.setContextProperty('backend', self)
         ctx.setContextProperty('rootPath', str(ROOT))
-        qml = Path(__file__).with_name('Main.qml')
+        qml = ROOT / 'qt' / 'Main.qml' if FROZEN else Path(__file__).with_name('Main.qml')
         self.engine.load(QUrl.fromLocalFile(str(qml)))
         self.root = self.engine.rootObjects()[0] if self.engine.rootObjects() else None
 
@@ -237,6 +243,45 @@ class Window(QObject):
     @Property(bool, notify=updatingChanged)
     def updating(self):
         return self._updating
+
+    @Property(bool, notify=autorunChanged)
+    def autorun(self):
+        return autostart.enabled()
+
+    @autorun.setter
+    def autorun(self, v):
+        v = bool(v)
+        if v != autostart.enabled():
+            try:
+                autostart.set_enabled(v, self._hiddenStart)
+                self._note = ''
+            except Exception as exc:
+                self._note = 'Автозапуск не изменён: ' + str(exc)
+            self.noteChanged.emit()
+        self.autorunChanged.emit()
+
+    @Property(bool, notify=hiddenStartChanged)
+    def hiddenStart(self):
+        return self._hiddenStart
+
+    @hiddenStart.setter
+    def hiddenStart(self, v):
+        v = bool(v)
+        if v == self._hiddenStart:
+            return
+        self._hiddenStart = v
+        self.settings.setValue('hidden', v)
+        self.hiddenStartChanged.emit()
+        if autostart.enabled():   # refresh the entry so it carries (or drops) --hidden
+            self.autorun = True
+
+    @Property(str, notify=noteChanged)
+    def note(self):
+        return self._note
+
+    @Slot()
+    def openLists(self):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(ROOT / 'user-lists')))
 
     # ---------- helpers ----------
     def liked(self, k):
@@ -439,7 +484,7 @@ class Window(QObject):
         self.updateTextChanged.emit()
         self.stateText = 'Обновление не установлено: ' + reason
 
-    @Slot(str)
+    @Slot(list)
     def update_ready(self, command):
         self._updateText = 'Установка…'
         self.updateTextChanged.emit()
@@ -469,8 +514,20 @@ class Window(QObject):
 
 
 if __name__ == "__main__":
+    if '--engine' in sys.argv:   # frozen Windows build: the engine runs as a child of the panel
+        import engine
+        if sys.stdin is None:   # windowed PyInstaller build: attach the pipes inherited from the panel
+            import ctypes, msvcrt, os
+            ctypes.windll.kernel32.GetStdHandle.restype = ctypes.c_void_p
+            def std(n, mode):
+                h = ctypes.windll.kernel32.GetStdHandle(ctypes.c_ulong(-n & 0xFFFFFFFF))
+                return os.fdopen(msvcrt.open_osfhandle(h, 0), mode, encoding='utf-8', errors='replace')
+            sys.stdin, sys.stdout, sys.stderr = std(10, 'r'), std(11, 'w'), std(12, 'w')
+        engine.main()
+        sys.exit(0)
     app = QApplication(sys.argv)
     win = Window(app)
     app.aboutToQuit.connect(win.stop)
-    win.show()
+    if '--hidden' not in sys.argv or not win.tray.isVisible():
+        win.show()
     sys.exit(app.exec())
