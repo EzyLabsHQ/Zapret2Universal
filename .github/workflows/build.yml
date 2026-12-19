@@ -3,9 +3,7 @@ run-name: ${{ startsWith(github.ref, 'refs/tags/v') && format('Release {0}', git
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - v[0-9]+*
+  # tag pushes build Zapret2Universal packages in release.yml; this engine build is manual only
     # branches:
     #   - master
     # paths:
