@@ -27,18 +27,22 @@ with tempfile.TemporaryDirectory() as d:
     QSettings.setDefaultFormat(QSettings.IniFormat)
     QSettings.setPath(QSettings.IniFormat,QSettings.UserScope,d)
     app=QApplication([])
-    w=Window()
+    w=Window(app)
     w.show()
     app.processEvents()
-    assert w.list.count()==25 and len(w.urls)==12
-    w.search.setText('ALT14')
-    assert w.key()=='general-alt14'
-    w.search.clear()
+    assert len(w.visibleKeys)==25
+    w.searchText='ALT14'
+    app.processEvents()
+    assert w.currentKey=='general-alt14'
+    w.searchText=''
+    app.processEvents()
     w.favorite()
-    w.fav.click()
-    assert not w.list.currentItem().isHidden()
+    w.favOnly=True
+    app.processEvents()
+    assert w.currentKey in w.visibleKeys
     w.favorite()
-    w.fav.click()
+    w.favOnly=False
+    app.processEvents()
     w.stop()
     w.hide()
 print('72 configurations + Qt smoke test OK')
