@@ -10,7 +10,8 @@ import sys
 import tempfile
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
+FROZEN = getattr(sys, 'frozen', False)   # PyInstaller build: runtime files sit next to the executable
+ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parents[1]
 WINDOWS = sys.platform == 'win32'
 QUEUE = 27851
 TABLE = 'zapret2universal'

@@ -7,8 +7,9 @@ from PySide6.QtCore import QProcess, QSettings, QTimer, QUrl, Qt, QSize
 from PySide6.QtGui import QIcon
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from PySide6.QtWidgets import (QApplication,QWidget,QLabel,QPushButton,QLineEdit,QComboBox,
-    QListWidget,QListWidgetItem,QVBoxLayout,QHBoxLayout,QMenu,QSystemTrayIcon,QMessageBox)
-from engine import ROOT, WINDOWS, MODES, profiles
+    QListWidget,QListWidgetItem,QVBoxLayout,QHBoxLayout,QMenu,QSystemTrayIcon,QMessageBox,QCheckBox)
+import updater
+from engine import ROOT, WINDOWS, FROZEN, MODES, profiles
 
 AUTO = 'auto'
 TITLE = 'Zapret 2 Universal'
@@ -84,6 +85,20 @@ class Window(QWidget):
             right.addWidget(w)
         right.addStretch()
         right.addWidget(QLabel('Авто проверит 24 стратегии. Сначала учитывается число успешных ответов, затем скорость. Для смены режима остановите движок.',wordWrap=True))
+        self.version=updater.current()
+        self.release=None
+        self.updating=False
+        self.checker=None
+        self.installer=None
+        self.update_btn=QPushButton(objectName='main',visible=False)
+        self.update_btn.clicked.connect(self.install_update)
+        self.auto=QCheckBox('Устанавливать обновления автоматически')
+        self.auto.setChecked(self.settings.value('autoupdate',False,type=bool))
+        self.auto.toggled.connect(lambda v:self.settings.setValue('autoupdate',v))
+        right.addWidget(self.update_btn)
+        if self.version:
+            right.addWidget(QLabel('Версия '+self.version))
+            right.addWidget(self.auto)
         self.tray=QSystemTrayIcon(self.windowIcon(),self)
         self.menu=QMenu()
         self.menu.addAction('Открыть',self.showNormal)
@@ -95,9 +110,57 @@ class Window(QWidget):
         self.timer=QTimer(self)
         self.timer.timeout.connect(self.health)
         self.timer.start(2500)
+        self.updates=QTimer(self)
+        self.updates.timeout.connect(self.check_update)
+        if self.version:
+            self.updates.start(6*3600*1000)
+            QTimer.singleShot(4000,self.check_update)
 
     def key(self):
         return self.list.currentItem().data(Qt.UserRole)
+
+    def check_update(self):
+        if self.updating or (self.checker and self.checker.isRunning()):
+            return
+        self.checker=updater.Checker(self)
+        self.checker.found.connect(self.update_found)
+        self.checker.start()
+
+    def update_found(self,version,url,sha):
+        self.release=(url,sha)
+        self.update_btn.setText('Обновить до '+version)
+        self.update_btn.setVisible(True)
+        self.tray.setToolTip('Доступна версия '+version)
+        if self.auto.isChecked() and not self.proc:
+            self.install_update()
+
+    def install_update(self):
+        if self.updating or not self.release:
+            return
+        if self.proc and QMessageBox.question(self,TITLE,'Для обновления движок будет остановлен. Продолжить?')!=QMessageBox.Yes:
+            return
+        self.stop()
+        self.updating=True
+        self.update_btn.setEnabled(False)
+        self.update_btn.setText('Загрузка…')
+        self.action.setEnabled(False)
+        self.installer=updater.Installer(*self.release,parent=self)
+        self.installer.progress.connect(lambda n:self.update_btn.setText(f'Загрузка… {n}%'))
+        self.installer.failed.connect(self.update_failed)
+        self.installer.ready.connect(self.update_ready)
+        self.installer.start()
+
+    def update_failed(self,reason):
+        self.updating=False
+        self.update_btn.setEnabled(True)
+        self.update_btn.setText('Повторить обновление')
+        self.action.setEnabled(True)
+        self.state.setText('Обновление не установлено: '+reason)
+
+    def update_ready(self,command):
+        self.update_btn.setText('Установка…')
+        updater.launch(command)
+        self.quit()
 
     def selected(self):
         k=self.key()
@@ -149,7 +212,7 @@ class Window(QWidget):
         self.action.setText('Остановить')
         self.switch.setText('Остановить')
         if WINDOWS:
-            p.start(sys.executable,['-I',str(ROOT/'qt/engine.py')])
+            p.start(sys.executable,['--engine'] if FROZEN else ['-I',str(ROOT/'qt/engine.py')])
         else:
             p.start('pkexec',['/usr/bin/python3','-I','/opt/Zapret2Universal/qt/engine.py'])
 
@@ -253,6 +316,17 @@ class Window(QWidget):
 
 
 if __name__=='__main__':
+    if '--engine' in sys.argv:
+        import engine
+        if sys.stdin is None:   # windowed PyInstaller build: attach the pipes inherited from the panel
+            import ctypes, msvcrt, os
+            ctypes.windll.kernel32.GetStdHandle.restype = ctypes.c_void_p
+            def std(n, mode):
+                h = ctypes.windll.kernel32.GetStdHandle(ctypes.c_ulong(-n & 0xFFFFFFFF))
+                return os.fdopen(msvcrt.open_osfhandle(h, 0), mode, encoding='utf-8', errors='replace')
+            sys.stdin, sys.stdout, sys.stderr = std(10, 'r'), std(11, 'w'), std(12, 'w')
+        engine.main()
+        sys.exit(0)
     app=QApplication(sys.argv)
     win=Window()
     app.aboutToQuit.connect(win.stop)

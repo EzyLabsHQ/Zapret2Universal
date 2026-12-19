@@ -76,6 +76,22 @@ sudo sh "$runtime/qt/install-linux.sh"
 - GameFilter и YouTube WS отключены в конвертере. Пользовательские списки для Qt находятся в `user-lists` подготовленной сборки, для Linux используется копия в `/opt/Zapret2Universal`.
 - [Проверки Windows и Linux](https://github.com/EzyLabsHQ/Zapret2Universal/actions/workflows/desktop.yml) проверяют параметры движка и окно без изменения сетевых настроек. Реальную доступность сайтов нужно оценивать в конкретной сети.
 
+## Сборка пакетов и обновления
+
+Из каталога `desktop`, после `python prepare.py` для нужной платформы:
+
+| Платформа | Команда | Результат в `dist/` |
+|---|---|---|
+| macOS | `sh scripts/build-app.sh && sh scripts/build-dmg.sh` | `Zapret2Universal-macOS.dmg` и `.zip` |
+| Windows | `python scripts/package.py --target windows-x86_64 --version 1.0.0` | установщик `Zapret2Universal-Setup-windows-x86_64.exe` (нужен Inno Setup) и portable-архив |
+| Linux | `python scripts/package.py --target linux-x86_64 --version 1.0.0` | `Zapret2Universal-linux-x86_64.tar.gz`, внутри `sudo ./install.sh` |
+
+Для Windows и Linux нужны `pip install -r qt/requirements.txt pyinstaller pillow`.
+
+Релиз собирает GitHub Actions: отправьте тег вида `v2.0.0`, и [Release](.github/workflows/release.yml) опубликует пакеты всех платформ с файлами `.sha256`. Теги `v1.0.x` заняты исходным zapret2.
+
+Все панели сами проверяют последний релиз на GitHub при запуске и раз в несколько часов. Windows и Linux скачивают пакет, сверяют SHA-256 и ставят обновление по кнопке или автоматически, если включён соответствующий флажок. На Linux установка запросит пароль через pkexec. Версию задаёт файл `VERSION` в каталоге установки, из исходников обновления отключены.
+
 ## Исходники и лицензии
 
 Приложение находится в [desktop](desktop), исходная документация движка в [docs/readme.md](docs/readme.md). Использованы [bol-van/zapret2](https://github.com/bol-van/zapret2), [Flowseal](https://github.com/Flowseal/zapret-discord-youtube), [macOS-порт ProxedService](https://github.com/ProxedService/zapret2-mac/tree/5175e24b57a6c9c74ed187c07844f8c40b810f14) и [LuaJIT](https://luajit.org/). См. [лицензию приложения](desktop/LICENSE) и [лицензию движка](docs/LICENSE.txt). Qt for Python, WinDivert и остальные зависимости распространяются на условиях их авторов.
