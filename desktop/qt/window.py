@@ -466,3 +466,11 @@ class Window(QObject):
         else:
             self.stop()
             event.accept()
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    win = Window(app)
+    app.aboutToQuit.connect(win.stop)
+    win.show()
+    sys.exit(app.exec())
