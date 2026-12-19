@@ -1,0 +1,6 @@
+DiscordMain           = "https://discord.com"
+DiscordGateway        = "https://gateway.discord.gg"
+YouTubeWeb            = "https://www.youtube.com"
+YouTubeImage          = "https://i.ytimg.com"
+YouTubeVideoRedirect  = "https://redirector.googlevideo.com"
+GoogleMain            = "https://www.google.com"

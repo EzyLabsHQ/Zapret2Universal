@@ -1,0 +1,9 @@
+{
+  "fill": {"linear-gradient":["srgb:0.08235,0.23137,0.32157,1.00000","srgb:0.01176,0.03922,0.11765,1.00000"]},
+  "groups":[
+    {"name":"Fold","layers":[{"image-name":"Base.svg","name":"Cobalt"}],"shadow":{"kind":"neutral","opacity":0.55},"translucency":{"enabled":true,"value":0.65}},
+    {"name":"Ribbon","layers":[{"image-name":"Ribbon.svg","name":"Mint Z"}],"shadow":{"kind":"neutral","opacity":0.5},"translucency":{"enabled":true,"value":0.4}},
+    {"name":"Version","layers":[{"image-name":"Two.svg","name":"Two"}],"shadow":{"kind":"neutral","opacity":0.4},"translucency":{"enabled":true,"value":0.3}}
+  ],
+  "supported-platforms":{"squares":"shared"}
+}

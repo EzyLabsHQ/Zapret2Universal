@@ -1,0 +1,12 @@
+build/
+dist/
+upstream/
+deps/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+macos/icon/AppIcon.iconset/
+macos/icon/Assets.car
+macos/icon/AppIcon.icns
+scripts/pack-icons.py

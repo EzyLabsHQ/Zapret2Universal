@@ -1,0 +1,83 @@
+diff --git a/nfq2/darkmagic.c b/nfq2/darkmagic.c
+index b1bfa3a..1c7dfcb 100644
+--- a/nfq2/darkmagic.c
++++ b/nfq2/darkmagic.c
+@@ -15,6 +15,9 @@
+ #endif
+ 
+ #include "darkmagic.h"
++#ifdef ZAPRET_MACOS
++#include "macsend.h"
++#endif
+ #include "helpers.h"
+ #include "params.h"
+ #include "nfqws.h"
+@@ -1805,6 +1808,9 @@ static void rawsend_clean_sock(int *sock)
+ }
+ void rawsend_cleanup(void)
+ {
++#ifdef ZAPRET_MACOS
++	macsend_cleanup();
++#endif
+ 	rawsend_clean_sock(&rawsend_sock4);
+ 	rawsend_clean_sock(&rawsend_sock6);
+ }
+@@ -1990,11 +1996,17 @@ bool rawsend_preinit(bool bind_fix4, bool bind_fix6)
+ {
+ 	b_bind_fix4 = bind_fix4;
+ 	b_bind_fix6 = bind_fix6;
++#ifdef ZAPRET_MACOS
++	return macsend_preinit();
++#endif
+ 	// allow ipv6 disabled systems
+ 	return rawsend_socket(AF_INET)!=-1 && (rawsend_socket(AF_INET6)!=-1 || errno==EAFNOSUPPORT);
+ }
+ bool rawsend(const struct sockaddr* dst,uint32_t fwmark,const char *ifout,const void *data,size_t len)
+ {
++#ifdef ZAPRET_MACOS
++	return macsend_packet(dst->sa_family, data, len);
++#endif
+ 	ssize_t bytes;
+ 	int sock=rawsend_socket(dst->sa_family);
+ 	if (sock==-1) return false;
+diff --git a/nfq2/lua.c b/nfq2/lua.c
+index 9cd8fe1..f729c47 100644
+--- a/nfq2/lua.c
++++ b/nfq2/lua.c
+@@ -796,6 +796,12 @@ static int luacall_gettid(lua_State *L)
+ 	lua_pushinteger(L, syscall(SYS_gettid));
+ #elif defined(__CYGWIN__)
+ 	lua_pushinteger(L, GetCurrentThreadId());
++#elif defined(ZAPRET_MACOS)
++	uint64_t tid;
++	if (pthread_threadid_np(NULL, &tid))
++		lua_pushnil(L);
++	else
++		lua_pushinteger(L, (lua_Integer)tid);
+ #else
+ 	// unsupported OS ?
+ 	lua_pushnil(L);
+diff --git a/nfq2/nfqws.c b/nfq2/nfqws.c
+index de39b25..3f7d624 100644
+--- a/nfq2/nfqws.c
++++ b/nfq2/nfqws.c
+@@ -622,6 +622,10 @@ ex:
+ 	return res;
+ }
+ 
++#elif defined(ZAPRET_MACOS)
++
++#include "utun_main.inc"
++
+ #elif defined(BSD)
+ 
+ static int dvt_main(void)
+@@ -3452,6 +3456,8 @@ fmark_err:
+ 
+ #ifdef __linux__
+ 	result = nfq_main();
++#elif defined(ZAPRET_MACOS)
++	result = utun_main();
+ #elif defined(BSD)
+ 	result = dvt_main();
+ #elif defined(__CYGWIN__)

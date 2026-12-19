@@ -1,0 +1,31 @@
+name: Desktop checks
+on:
+  push:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r qt/requirements.txt
+      - run: python prepare.py
+      - if: runner.os == 'Windows'
+        run: python build/windows-x86_64/qt/check.py
+      - if: runner.os == 'Linux'
+        run: python build/linux-x86_64/qt/check.py
